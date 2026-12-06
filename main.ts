@@ -39,6 +39,13 @@ const FORECAST =
 const CALLED_PRICE = 41_736;
 const TARGET_MOMENT = "00:00 UTC on 8 December 2026";
 
+// The two levels the reasoning names: the $43,100 level the price
+// slides through, and the $41,500 support it lands just above.
+// The call is only coherent if it sits strictly between them —
+// below the level that gives way, above the support it stops at.
+const BROKEN_LEVEL = 43_100;
+const SUPPORT_LEVEL = 41_500;
+
 // The gate: 1-280 characters, UTF-8, not only whitespace. Count in
 // code points so a multi-byte character counts once, the way a
 // reader counts it.
@@ -94,10 +101,53 @@ function driverCheck(text: string): string[] {
   return present;
 }
 
+// The numbers in the reasoning must agree with each other: the
+// called price has to sit below the level that gives way and above
+// the support it lands "just above", by a small margin. A typo in
+// any of the three prices — or a rewrite that moves the call past
+// support — fails here even though the gate and price checks pass.
+// The text must also be pure printable ASCII, so a hidden
+// non-ASCII character (lookalike digit, zero-width mark) cannot
+// slip past the character count and change what the judge reads.
+function consistencyCheck(text: string): void {
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || code > 0x7e) {
+      throw new Error(
+        `entry must be printable ASCII, found U+${code.toString(16).toUpperCase().padStart(4, "0")}`,
+      );
+    }
+  }
+  for (const level of [BROKEN_LEVEL, SUPPORT_LEVEL]) {
+    if (!text.includes(`$${level.toLocaleString("en-US")}`)) {
+      throw new Error(
+        `reasoning must name the $${level.toLocaleString("en-US")} level`,
+      );
+    }
+  }
+  if (!(CALLED_PRICE < BROKEN_LEVEL)) {
+    throw new Error(
+      `called price $${CALLED_PRICE.toLocaleString("en-US")} must be below the $${BROKEN_LEVEL.toLocaleString("en-US")} level that gives way`,
+    );
+  }
+  if (!(CALLED_PRICE > SUPPORT_LEVEL)) {
+    throw new Error(
+      `called price $${CALLED_PRICE.toLocaleString("en-US")} must be above the $${SUPPORT_LEVEL.toLocaleString("en-US")} support`,
+    );
+  }
+  const aboveSupport = CALLED_PRICE - SUPPORT_LEVEL;
+  if (aboveSupport > 500) {
+    throw new Error(
+      `called price is $${aboveSupport} above support, too far to be "just above" it`,
+    );
+  }
+}
+
 function validateForecast(text: string): { chars: number; price: number } {
   const chars = gateCheck(text);
   const price = callCheck(text);
   driverCheck(text);
+  consistencyCheck(text);
   return { chars, price };
 }
 
